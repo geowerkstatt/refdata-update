@@ -157,7 +157,9 @@ attempts=$(wc -l < "$work/misconfigured.count")
 [ "$attempts" -eq 1 ] || fail "refdata-run with a configuration error: expected 1 attempt, got $attempts"
 
 echo '0 1 * * * /usr/local/bin/refdata-run' > "$work/crontab"
-supercronic -test "$work/crontab" > /dev/null 2>&1 || fail "supercronic rejected the default crontab"
+# The same flags as entrypoint.sh, so a supercronic without -passthrough-logs fails the build, not the start.
+supercronic -passthrough-logs -test "$work/crontab" > /dev/null 2>&1 ||
+  fail "supercronic rejected the default crontab or the flag -passthrough-logs"
 
 if [ "$failures" -gt 0 ]; then
   echo "refdata-update test: $failures failure(s)"
