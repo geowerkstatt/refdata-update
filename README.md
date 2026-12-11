@@ -9,7 +9,7 @@ Das erledigt das Image `ghcr.io/geowerkstatt/refdata-update`. Es bezieht die kon
 ```yaml
 services:
   refdata-update:
-    image: ghcr.io/geowerkstatt/refdata-update:v1
+    image: ghcr.io/geowerkstatt/refdata-update:v2
     restart: unless-stopped
     environment:
       TZ: Europe/Zurich
@@ -33,7 +33,9 @@ services:
 | `TZ` | Zeitzone des Zeitplans, etwa `Europe/Zurich`. Ohne Angabe gilt UTC. |
 | `REFDATA_UPDATE_MAX_AGE_HOURS` | Nach wie vielen Stunden ohne fehlerfreien Lauf der Container als `unhealthy` gilt, Standard `36`. Bei einem selteneren Zeitplan entsprechend höher setzen. |
 
-Der Container läuft ohne Root-Rechte als UID/GID `1234`, derselbe Benutzer wie der ilitools-wrapper. Das Verzeichnis für `/refdata` muss für UID/GID `1234` schreibbar sein. Der Job schreibt sonst nur nach `/tmp`, das Root-Dateisystem darf also schreibgeschützt sein.
+Der Container läuft ohne Root-Rechte als UID/GID `1234`, derselbe Benutzer wie der ilitools-wrapper. Das Verzeichnis für `/refdata` muss für UID/GID `1234` schreibbar sein. Der Job schreibt sonst nur nach `/tmp`, das Root-Dateisystem darf also schreibgeschützt sein, wenn `/tmp` schreibbar bleibt: in Compose mit `tmpfs: [/tmp]`, in Kubernetes mit einem `emptyDir`. Sonst bricht der Container beim Start ab.
+
+Update von v1: v1 lief als `root`, die Dateien in `/refdata` gehören darum `root`. Vor dem ersten Start von v2 einmal `chown -R 1234:1234` auf das Verzeichnis ausführen, sonst scheitert jeder Lauf. Docker Desktop unter Windows und macOS braucht das nicht, in Kubernetes übernimmt es `fsGroup: 1234` im Pod.
 
 `ilidata.xml`, das Mapping und alle Dateien, die nicht in den Quellen stehen, fasst der Job nicht an. Sie legt der Betreiber in `/refdata` ab und pflegt sie selbst.
 
@@ -70,9 +72,11 @@ Eine neue Quelle braucht ausser ihrem Eintrag hier:
 
 ## Verhalten bei Fehlern
 
-Jede Datei wird neben ihrem Ziel heruntergeladen oder entpackt und erst dann über das Ziel umbenannt, wenn sie vollständig ist und nach einem INTERLIS-Transfer aussieht. Scheitert der Bezug, liefert die Quelle etwa eine Fehlerseite oder fehlt ein Eintrag im Archiv, bleibt der letzte Stand liegen, und das Log nennt Ziel und Quelle. Die übrigen Dateien werden trotzdem bezogen. Ein Lauf mit Fehlern wird bis zu viermal wiederholt, im Abstand von 15 Minuten, damit ein kurzer Ausfall einer Quelle die Daten nicht bis zum nächsten Termin veralten lässt. Ein Lauf, der noch nicht fertig ist, wenn der nächste fällig wird, lässt diesen aus.
+Jede Datei wird neben ihrem Ziel heruntergeladen oder entpackt und erst dann über das Ziel umbenannt, wenn sie vollständig ist und nach einem INTERLIS-Transfer aussieht. Scheitert der Bezug, liefert die Quelle etwa eine Fehlerseite oder fehlt ein Eintrag im Archiv, bleibt der letzte Stand liegen, und das Log nennt Ziel und Quelle. Die übrigen Dateien werden trotzdem bezogen. Ein Lauf mit Fehlern wird bis zu viermal wiederholt, im Abstand von 15 Minuten, damit ein kurzer Ausfall einer Quelle die Daten nicht bis zum nächsten Termin veralten lässt. Ein Fehler in der Konfiguration (keine Quellen-Datei, keine YAML-Liste, keine lesbare `ilidata.xml`) endet mit Exit-Code 2 und wird nicht wiederholt. Ein Lauf, der noch nicht fertig ist, wenn der nächste fällig wird, lässt diesen aus.
 
 Damit veraltete Daten nicht unbemerkt bleiben, etwa weil eine Quelle umgezogen ist, meldet der Healthcheck des Images den Container als `unhealthy`, sobald der letzte Lauf ohne Fehler länger als `REFDATA_UPDATE_MAX_AGE_HOURS` zurückliegt. Beim Standard von 36 Stunden und einem nächtlichen Lauf ist das rund zwölf Stunden nach dem ersten gescheiterten Lauf der Fall. Sichtbar ist das in `docker compose ps` und in Portainer; das Log nennt die Quelle, die gescheitert ist. Nach dem Start bleibt der Container 30 Minuten im Zustand `starting`, damit der erste Lauf auch grosse Dateien beziehen kann.
+
+Kubernetes ignoriert den `HEALTHCHECK` des Images, und eine Probe passt dort nicht: Eine `readinessProbe` auf diesem Sidecar nimmt den ganzen Pod samt Validator aus dem Service, eine `livenessProbe` startet den Container nur neu und lädt alles nochmals herunter. Veraltete Daten zeigt dort das Log (`kept <Ziel>: <Grund>`), ein Alarm darauf gehört ins Monitoring.
 
 Die Aktualisierung ist pro Datei atomar, nicht über alle Dateien zusammen: Eine Prüfung, die während eines Laufs startet, kann alte und neue Dateien mischen.
 
@@ -94,4 +98,4 @@ Der Self-Check `test.sh` läuft beim Bauen der Test-Stage gegen einen lokalen We
 docker build --target test .
 ```
 
-Er deckt Ersetzen, Archive mit mehreren Einträgen bei einem Download, fehlgeschlagene Bezüge, ungültige Inhalte und Quellen, abgewiesene Pfade, den Exit-Code, den Zeitstempel für den Healthcheck, die Wiederholung und den Zeitplan ab. Die CI baut dieselbe Stage bei jedem Push.
+Er deckt Ersetzen, Archive mit mehreren Einträgen bei einem Download, fehlgeschlagene Bezüge, ungültige Inhalte und Quellen, abgewiesene Pfade, den Exit-Code, den Zeitstempel für den Healthcheck, die Wiederholung, Konfigurationsfehler ohne Wiederholung und den Zeitplan ab. Die CI baut dieselbe Stage bei jedem Push.

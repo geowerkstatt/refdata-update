@@ -127,7 +127,7 @@ mkdir "$work/bare"
 status=0
 REFDATA_SOURCES="$work/good.yaml" REFDATA_ROOT="$work/bare" REFDATA_STAMP="$work/bare-stamp" refdata-update > /dev/null ||
   status=$?
-[ "$status" -eq 1 ] || fail "a root without ilidata.xml: expected exit code 1, got $status"
+[ "$status" -eq 2 ] || fail "a root without ilidata.xml: expected exit code 2, got $status"
 [ ! -e "$work/bare/a/replaced.xtf" ] || fail "a root without ilidata.xml received a/replaced.xtf"
 
 # A job that fails once: refdata-run must call it a second time and then stop.
@@ -137,6 +137,24 @@ REFDATA_UPDATE_BIN="$work/flaky" REFDATA_RETRY_DELAY_SECONDS=0 refdata-run > /de
   fail "refdata-run did not succeed on the retry"
 attempts=$(wc -l < "$work/flaky.count")
 [ "$attempts" -eq 2 ] || fail "refdata-run: expected 2 attempts, got $attempts"
+
+# A job that always fails: 5 attempts, then the exit code of the last one.
+printf '#!/bin/sh\necho x >> %s\nexit 1\n' "$work/broken.count" > "$work/broken"
+chmod +x "$work/broken"
+status=0
+REFDATA_UPDATE_BIN="$work/broken" REFDATA_RETRY_DELAY_SECONDS=0 refdata-run > /dev/null || status=$?
+[ "$status" -eq 1 ] || fail "refdata-run with a job that always fails: expected exit code 1, got $status"
+attempts=$(wc -l < "$work/broken.count")
+[ "$attempts" -eq 5 ] || fail "refdata-run with a job that always fails: expected 5 attempts, got $attempts"
+
+# A configuration error (exit code 2): no retry.
+printf '#!/bin/sh\necho x >> %s\nexit 2\n' "$work/misconfigured.count" > "$work/misconfigured"
+chmod +x "$work/misconfigured"
+status=0
+REFDATA_UPDATE_BIN="$work/misconfigured" REFDATA_RETRY_DELAY_SECONDS=0 refdata-run > /dev/null || status=$?
+[ "$status" -eq 2 ] || fail "refdata-run with a configuration error: expected exit code 2, got $status"
+attempts=$(wc -l < "$work/misconfigured.count")
+[ "$attempts" -eq 1 ] || fail "refdata-run with a configuration error: expected 1 attempt, got $attempts"
 
 echo '0 1 * * * /usr/local/bin/refdata-run' > "$work/crontab"
 supercronic -test "$work/crontab" > /dev/null 2>&1 || fail "supercronic rejected the default crontab"

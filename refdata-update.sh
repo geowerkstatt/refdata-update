@@ -145,17 +145,18 @@ refresh_source() {
   fi
 }
 
+# Exit code 2: a configuration error, which a retry does not fix (refdata-run).
 if [ ! -r "$sources" ]; then
   log "no sources file at $sources"
-  exit 1
+  exit 2
 fi
 if ! yq -e 'tag == "!!seq"' "$sources" > /dev/null 2>&1; then
   log "$sources is not a YAML list of sources"
-  exit 1
+  exit 2
 fi
 if ! indexed=$(yq -p xml -o y -r '.. | select(key == "path")' "$root/ilidata.xml" 2> /dev/null); then
   log "no readable ilidata.xml in $root, which must be the root of the repository the reference data belong to"
-  exit 1
+  exit 2
 fi
 
 # The start run and a scheduled run may overlap when large files are fetched.

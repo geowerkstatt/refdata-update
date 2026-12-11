@@ -5,9 +5,11 @@ set -eu
 schedule=${REFDATA_UPDATE_SCHEDULE:-0 1 * * *}
 crontab=/tmp/refdata-update.crontab
 echo "$schedule /usr/local/bin/refdata-run" > "$crontab"
+supercronic -test "$crontab"
 echo "refdata-update: scheduled at '$schedule' (TZ ${TZ:-UTC})"
 
-# A failed source is logged and keeps its last state; it must not stop the schedule from starting.
-/usr/local/bin/refdata-run || true
+# In the background, so that its retries do not hold back the schedule and supercronic gets SIGTERM as PID 1.
+# The lock in refdata-update keeps a scheduled run from overlapping it; supercronic reaps it when it ends.
+/usr/local/bin/refdata-run &
 
-exec supercronic "$crontab"
+exec supercronic -passthrough-logs "$crontab"
